@@ -1,7 +1,6 @@
 from dataclasses import asdict
 from datetime import datetime, timezone
 import json
-import math
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -16,13 +15,21 @@ from app.models.job_log import JobLog
 from app.models.picsart_account import PicsartAccount
 from app.schemas.common import MessageResponse, PaginatedResponse
 from app.schemas.picsart_account import (
+    ApiKeyBalanceRequest,
+    CLIRunRequest,
     CompleteOnboardingRequest,
     PicsartAccountCreate,
     PicsartAccountOut,
     PicsartAccountUpdate,
 )
 from app.services.automation_worker import run_register_picsart_job, run_sync_credits_job
-from app.services.picsart_cli_adapter import get_picsart_adapter
+from app.services.picsart import (
+    PicsartCLIClient,
+    PicsartRestClient,
+    get_picsart_adapter,
+    invalidate_cli_status_cache,
+)
+from app.utils.pagination import paginate_query
 
 router = APIRouter(prefix="/picsart-accounts", tags=["Picsart Accounts"])
 
@@ -67,20 +74,11 @@ def list_picsart_accounts(
     if status_filter:
         query = query.filter(PicsartAccount.status == status_filter)
 
-    total = query.count()
-    items = (
-        query.order_by(PicsartAccount.created_at.desc())
-        .offset((page - 1) * page_size)
-        .limit(page_size)
-        .all()
-    )
-    total_pages = max(1, math.ceil(total / page_size))
-    return PaginatedResponse(
-        items=[_to_out(item) for item in items],
-        total=total,
+    return paginate_query(
+        query.order_by(PicsartAccount.created_at.desc()),
         page=page,
         page_size=page_size,
-        total_pages=total_pages,
+        serializer=_to_out,
     )
 
 
@@ -275,6 +273,7 @@ def get_cli_login_status_for_email(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy email")
 
     cli_profile = f"email_{email.id}"
+    invalidate_cli_status_cache(cli_profile)
     status_res = get_picsart_adapter().get_cli_status(cli_profile=cli_profile)
     return asdict(status_res)
 
@@ -392,6 +391,105 @@ def sync_account_credits(
     if job.status == "failed":
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=job.message)
     return _to_out(updated)
+
+
+@router.post("/api-key/balance")
+def check_api_key_balance(
+    payload: ApiKeyBalanceRequest,
+    db: Session = Depends(get_db),
+    current_admin: AdminUser = Depends(get_current_admin),
+):
+    """Check real credit balance via Picsart REST API (`X-Picsart-API-Key`) and optionally sync an account."""
+    client = PicsartRestClient(api_key=payload.api_key)
+    res = client.get_balance()
+    if not res.success:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Picsart REST API lỗi ({res.status_code}): {res.error}",
+        )
+
+    synced_account = None
+    if payload.account_id is not None and res.credits_remaining is not None:
+        acc = (
+            db.query(PicsartAccount)
+            .options(joinedload(PicsartAccount.email_account))
+            .filter(PicsartAccount.id == payload.account_id)
+            .first()
+        )
+        if acc:
+            acc.current_credits = res.credits_remaining
+            acc.last_synced_at = datetime.now(timezone.utc)
+            acc.status = "active" if res.credits_remaining > 0 else "exhausted"
+            db.commit()
+            db.refresh(acc)
+            synced_account = _to_out(acc).model_dump()
+
+    return {
+        "success": True,
+        "credits": res.credits_remaining,
+        "raw": res.data,
+        "synced_account": synced_account,
+    }
+
+
+@router.post("/{account_id}/cli-run")
+def run_cli_action_for_account(
+    account_id: int,
+    payload: CLIRunRequest,
+    db: Session = Depends(get_db),
+    current_admin: AdminUser = Depends(get_current_admin),
+):
+    """Run an AI action (`image`, `remove-bg`, `upscale`) using this PicsartAccount's `cli_profile` credits."""
+    item = (
+        db.query(PicsartAccount)
+        .options(joinedload(PicsartAccount.email_account))
+        .filter(PicsartAccount.id == account_id)
+        .first()
+    )
+    if not item:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy tài khoản Picsart")
+
+    cli = PicsartCLIClient(cli_profile=item.cli_profile)
+    if payload.action == "image":
+        if not payload.prompt:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Thiếu `prompt` cho lệnh `image`.")
+        res = cli.generate_image(
+            prompt=payload.prompt,
+            model=payload.model,
+            download_dir=payload.download_dir,
+            max_cost=payload.max_cost,
+        )
+    elif payload.action == "remove-bg":
+        if not payload.image_input:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Thiếu `image_input` cho lệnh `remove-bg`.")
+        res = cli.remove_bg(
+            image_input=payload.image_input,
+            model=payload.model,
+            download_dir=payload.download_dir,
+            max_cost=payload.max_cost,
+        )
+    else:
+        if not payload.image_input:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Thiếu `image_input` cho lệnh `upscale`.")
+        res = cli.upscale(
+            image_input=payload.image_input,
+            model=payload.model,
+            download_dir=payload.download_dir,
+            max_cost=payload.max_cost,
+        )
+
+    if not res.success:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=res.error or "Lỗi thực thi Picsart CLI")
+
+    # Best-effort credit sync after spending credits
+    updated, _ = run_sync_credits_job(db=db, picsart_account=item, triggered_by=current_admin.username)
+    return {
+        "success": True,
+        "action": payload.action,
+        "cli_profile": item.cli_profile,
+        "result": res.data if res.data is not None else res.stdout,
+        "current_credits": updated.current_credits,
+    }
 
 
 @router.put("/{account_id}", response_model=PicsartAccountOut)
