@@ -36,6 +36,15 @@ class EmailGenerateRequest(BaseModel):
     notes: Optional[str] = None
 
 
+class EmailBulkGenerateRequest(BaseModel):
+    count: int = Field(default=5, ge=1, le=50)
+    prefix: Optional[str] = Field(default=None, max_length=40)
+    domain: Optional[str] = Field(default=None, max_length=120)
+    provider: str = Field(default="cloudflare_imap", max_length=64)
+    recovery_email: Optional[str] = Field(default=None, max_length=255)
+    notes: Optional[str] = None
+
+
 class EmailAccountOut(BaseModel):
     id: int
     email_address: str
@@ -49,6 +58,13 @@ class EmailAccountOut(BaseModel):
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class EmailBulkGenerateResponse(BaseModel):
+    requested_count: int
+    created_count: int
+    created: List[EmailAccountOut]
+    errors: List[str] = []
 
 
 class EmailMessageOut(BaseModel):

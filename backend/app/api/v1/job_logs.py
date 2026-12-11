@@ -1,5 +1,4 @@
 from datetime import datetime, timezone
-import math
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -19,6 +18,7 @@ from app.schemas.job_log import (
     RunPipelineResponse,
 )
 from app.services.automation_worker import run_full_pipeline_job
+from app.utils.pagination import paginate_query
 
 router = APIRouter(prefix="/job-logs", tags=["Job Logs"])
 
@@ -48,20 +48,11 @@ def list_job_logs(
     if job_type:
         query = query.filter(JobLog.job_type == job_type)
 
-    total = query.count()
-    items = (
-        query.order_by(JobLog.started_at.desc())
-        .offset((page - 1) * page_size)
-        .limit(page_size)
-        .all()
-    )
-    total_pages = max(1, math.ceil(total / page_size))
-    return PaginatedResponse(
-        items=[JobLogOut.model_validate(item) for item in items],
-        total=total,
+    return paginate_query(
+        query.order_by(JobLog.started_at.desc()),
         page=page,
         page_size=page_size,
-        total_pages=total_pages,
+        serializer=JobLogOut.model_validate,
     )
 
 

@@ -6,6 +6,7 @@ from app.api.v1 import (
     dashboard,
     emails,
     job_logs,
+    metadata,
     picsart_accounts,
     settings as settings_router,
 )
@@ -13,6 +14,7 @@ from app.api.v1 import (
 api_router = APIRouter()
 api_router.include_router(auth.router)
 api_router.include_router(dashboard.router)
+api_router.include_router(metadata.router)
 api_router.include_router(emails.router)
 api_router.include_router(picsart_accounts.router)
 api_router.include_router(customer_credits.router)
