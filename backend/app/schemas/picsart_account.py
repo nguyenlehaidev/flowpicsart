@@ -52,3 +52,17 @@ class CompleteOnboardingRequest(BaseModel):
     current_credits: Optional[int] = Field(default=None, ge=0)
     sync_from_cli: bool = True
     notes: Optional[str] = None
+
+
+class ApiKeyBalanceRequest(BaseModel):
+    api_key: str = Field(min_length=8, max_length=512)
+    account_id: Optional[int] = None
+
+
+class CLIRunRequest(BaseModel):
+    action: Literal["image", "remove-bg", "upscale"]
+    prompt: Optional[str] = Field(default=None, max_length=2000)
+    image_input: Optional[str] = Field(default=None, max_length=1000)
+    model: Optional[str] = Field(default=None, max_length=120)
+    download_dir: Optional[str] = Field(default=None, max_length=500)
+    max_cost: Optional[int] = Field(default=None, ge=0)

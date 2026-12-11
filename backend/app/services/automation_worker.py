@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 import json
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy.orm import Session
 
@@ -70,6 +70,56 @@ def run_generate_email_job(
         triggered_by=triggered_by,
     )
     return email_account, job
+
+
+def run_bulk_generate_email_job(
+    db: Session,
+    count: int = 5,
+    triggered_by: str = "admin",
+    prefix: Optional[str] = None,
+    domain: Optional[str] = None,
+    provider: str = "cloudflare_imap",
+    recovery_email: Optional[str] = None,
+    notes: Optional[str] = None,
+) -> Tuple[List[EmailAccount], List[str], JobLog]:
+    created: List[EmailAccount] = []
+    errors: List[str] = []
+
+    for idx in range(count):
+        try:
+            acc = create_generated_email(
+                db=db,
+                prefix=prefix,
+                domain=domain,
+                provider=provider,
+                recovery_email=recovery_email,
+                notes=notes,
+            )
+            created.append(acc)
+        except Exception as exc:
+            db.rollback()
+            errors.append(f"#{idx + 1}: {exc}")
+            # Stop early on deterministic config/exhaustion errors
+            if isinstance(exc, (ValueError, RuntimeError)):
+                break
+
+    status_str = "success" if created and not errors else ("failed" if not created else "success")
+    job = _create_job_log(
+        db=db,
+        job_type="generate_email",
+        status=status_str,
+        target_ref=f"bulk:{len(created)}/{count}",
+        message=f"Bulk generated {len(created)}/{count} email accounts ({provider})",
+        detail={
+            "requested_count": count,
+            "created_count": len(created),
+            "provider": provider,
+            "email_addresses": [a.email_address for a in created],
+            "errors": errors,
+        },
+        triggered_by=triggered_by,
+    )
+    return created, errors, job
 
 
 def run_register_picsart_job(

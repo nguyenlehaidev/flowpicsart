@@ -1,4 +1,3 @@
-import math
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -14,12 +13,15 @@ from app.schemas.email_account import (
     EmailAccountCreate,
     EmailAccountOut,
     EmailAccountUpdate,
+    EmailBulkGenerateRequest,
+    EmailBulkGenerateResponse,
     EmailGenerateRequest,
     EmailInboxResponse,
     EmailMessageOut,
 )
-from app.services.automation_worker import run_generate_email_job
+from app.services.automation_worker import run_bulk_generate_email_job, run_generate_email_job
 from app.services.email_service import read_email_inbox
+from app.utils.pagination import paginate_query
 
 router = APIRouter(prefix="/emails", tags=["Emails"])
 
@@ -46,20 +48,11 @@ def list_emails(
     if status_filter:
         query = query.filter(EmailAccount.status == status_filter)
 
-    total = query.count()
-    items = (
-        query.order_by(EmailAccount.created_at.desc())
-        .offset((page - 1) * page_size)
-        .limit(page_size)
-        .all()
-    )
-    total_pages = max(1, math.ceil(total / page_size))
-    return PaginatedResponse(
-        items=[EmailAccountOut.model_validate(item) for item in items],
-        total=total,
+    return paginate_query(
+        query.order_by(EmailAccount.created_at.desc()),
         page=page,
         page_size=page_size,
-        total_pages=total_pages,
+        serializer=EmailAccountOut.model_validate,
     )
 
 
@@ -114,6 +107,35 @@ def generate_email(
             detail=f"Không thể tạo email qua provider '{payload.provider}': {exc}",
         )
     return EmailAccountOut.model_validate(email_acc)
+
+
+@router.post("/generate-bulk", response_model=EmailBulkGenerateResponse, status_code=status.HTTP_201_CREATED)
+def generate_emails_bulk(
+    payload: EmailBulkGenerateRequest,
+    db: Session = Depends(get_db),
+    current_admin: AdminUser = Depends(get_current_admin),
+):
+    created, errors, _ = run_bulk_generate_email_job(
+        db=db,
+        count=payload.count,
+        triggered_by=current_admin.username,
+        prefix=payload.prefix,
+        domain=payload.domain,
+        provider=payload.provider,
+        recovery_email=payload.recovery_email,
+        notes=payload.notes,
+    )
+    if not created and errors:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Không thể sinh email hàng loạt qua '{payload.provider}': {errors[0]}",
+        )
+    return EmailBulkGenerateResponse(
+        requested_count=payload.count,
+        created_count=len(created),
+        created=[EmailAccountOut.model_validate(item) for item in created],
+        errors=errors,
+    )
 
 
 @router.get("/{email_id}/inbox", response_model=EmailInboxResponse)

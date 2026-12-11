@@ -1,6 +1,5 @@
 from datetime import datetime, timezone
 import json
-import math
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -19,6 +18,7 @@ from app.schemas.customer_credit import (
     CustomerCreditOut,
     CustomerCreditUpdate,
 )
+from app.utils.pagination import paginate_query
 
 router = APIRouter(prefix="/customer-credits", tags=["Customer Credits"])
 
@@ -65,20 +65,11 @@ def list_customer_credits(
     if status_filter:
         query = query.filter(CustomerCredit.status == status_filter)
 
-    total = query.count()
-    items = (
-        query.order_by(CustomerCredit.granted_at.desc())
-        .offset((page - 1) * page_size)
-        .limit(page_size)
-        .all()
-    )
-    total_pages = max(1, math.ceil(total / page_size))
-    return PaginatedResponse(
-        items=[_to_out(item) for item in items],
-        total=total,
+    return paginate_query(
+        query.order_by(CustomerCredit.granted_at.desc()),
         page=page,
         page_size=page_size,
-        total_pages=total_pages,
+        serializer=_to_out,
     )
 
 

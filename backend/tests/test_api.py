@@ -164,3 +164,119 @@ def test_complete_onboarding_wizard_endpoint(client):
     email_after = client.get(f"/api/v1/emails/{email['id']}", headers=headers).json()
     assert email_after["status"] == "registered"
 
+
+def test_gmail_dot_trick_preserves_cloud_suffix(client):
+    headers = _auth_headers(client)
+    generated = set()
+    for _ in range(5):
+        res = client.post(
+            "/api/v1/emails/generate",
+            json={
+                "prefix": "picsart",
+                "provider": "gmail_dot",
+                "domain": "nguyenlehai.cloud@gmail.com",
+            },
+            headers=headers,
+        )
+        assert res.status_code == 201
+        addr = res.json()["email_address"]
+        assert addr.endswith(".cloud@gmail.com")
+        local_before_cloud = addr.removesuffix(".cloud@gmail.com")
+        assert local_before_cloud.count(".") == 1
+        assert local_before_cloud.replace(".", "") == "nguyenlehai"
+        assert ".." not in addr
+        assert not addr.startswith(".")
+        generated.add(addr)
+
+    assert len(generated) == 5
+
+
+def test_bulk_generate_emails_random_and_gmail_dot(client):
+    headers = _auth_headers(client)
+
+    res_custom = client.post(
+        "/api/v1/emails/generate-bulk",
+        json={"count": 6, "provider": "cloudflare_imap", "prefix": None, "domain": "nexoratech.com.vn"},
+        headers=headers,
+    )
+    assert res_custom.status_code == 201
+    body = res_custom.json()
+    assert body["created_count"] == 6
+    assert body["requested_count"] == 6
+    addrs = [item["email_address"] for item in body["created"]]
+    assert len(set(addrs)) == 6
+    assert all(a.endswith("@nexoratech.com.vn") for a in addrs)
+
+    res_gmail = client.post(
+        "/api/v1/emails/generate-bulk",
+        json={"count": 5, "provider": "gmail_dot", "domain": "myuser.cloud@gmail.com"},
+        headers=headers,
+    )
+    assert res_gmail.status_code == 201
+    g_body = res_gmail.json()
+    assert g_body["created_count"] == 5
+    g_addrs = [item["email_address"] for item in g_body["created"]]
+    assert len(set(g_addrs)) == 5
+    assert all(a.endswith(".cloud@gmail.com") for a in g_addrs)
+
+
+def test_picsart_python_clients_and_endpoints(client, monkeypatch):
+    from app.services.picsart_python_client import CLICommandResult, PicsartCLIClient, PicsartRestClient, RestAPIResult
+
+    headers = _auth_headers(client)
+
+    # 1. Mock REST API balance check + sync into a PicsartAccount
+    email = client.post("/api/v1/emails/generate", json={"prefix": "pycredit", "provider": "custom"}, headers=headers).json()
+    pa = client.post(f"/api/v1/picsart-accounts/register-from-email/{email['id']}", headers=headers).json()
+
+    def _fake_balance(self):
+        return RestAPIResult(success=True, status_code=200, data={"credits": 250}, credits_remaining=250)
+
+    monkeypatch.setattr(PicsartRestClient, "get_balance", _fake_balance)
+    bal_res = client.post(
+        "/api/v1/picsart-accounts/api-key/balance",
+        json={"api_key": "test-picsart-api-key-1234", "account_id": pa["id"]},
+        headers=headers,
+    )
+    assert bal_res.status_code == 200
+    assert bal_res.json()["credits"] == 250
+    assert bal_res.json()["synced_account"]["current_credits"] == 250
+
+    # 2. Mock CLI image generation action via account's cli_profile
+    def _fake_gen_image(self, prompt, model=None, download_dir=None, max_cost=None):
+        return CLICommandResult(
+            success=True,
+            command=["gen-ai", "image", "-p", prompt],
+            cli_profile=self.cli_profile,
+            returncode=0,
+            data={"url": "https://cdn.picsart.io/demo.png", "prompt": prompt},
+        )
+
+    monkeypatch.setattr(PicsartCLIClient, "generate_image", _fake_gen_image)
+    cli_res = client.post(
+        f"/api/v1/picsart-accounts/{pa['id']}/cli-run",
+        json={"action": "image", "prompt": "minimal cloud icon"},
+        headers=headers,
+    )
+    assert cli_res.status_code == 200
+    assert cli_res.json()["success"] is True
+    assert cli_res.json()["result"]["url"] == "https://cdn.picsart.io/demo.png"
+
+
+def test_metadata_endpoint_returns_live_options(client):
+    headers = _auth_headers(client)
+    res = client.get("/api/v1/metadata", headers=headers)
+    assert res.status_code == 200
+    body = res.json()
+    assert body["default_email_domain"]
+    assert len(body["emails"]["statuses"]) >= 4
+    assert any(p["value"] == "gmail_dot" for p in body["emails"]["providers"])
+    assert len(body["picsart"]["statuses"]) >= 4
+    assert any(a["value"] == "image" for a in body["picsart"]["cli_actions"])
+    assert len(body["customer_credits"]["statuses"]) >= 3
+    assert len(body["job_logs"]["job_types"]) >= 5
+
+
+
+
+
