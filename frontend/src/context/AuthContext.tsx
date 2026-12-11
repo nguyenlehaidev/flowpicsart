@@ -1,15 +1,25 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { authService } from '../services';
+import type { AdminUser, LoginResponse } from '../types';
 
-const AuthContext = createContext(null);
+export interface AuthContextValue {
+  user: AdminUser | null;
+  token: string | null;
+  loading: boolean;
+  isAuthenticated: boolean;
+  login: (username: string, password: string) => Promise<LoginResponse>;
+  logout: () => Promise<void>;
+}
 
-export function AuthProvider({ children }) {
-  const [user, setUser] = useState(() => {
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState<AdminUser | null>(() => {
     const saved = localStorage.getItem('flowpicsart_user');
-    return saved ? JSON.parse(saved) : null;
+    return saved ? (JSON.parse(saved) as AdminUser) : null;
   });
-  const [token, setToken] = useState(() => localStorage.getItem('flowpicsart_token'));
-  const [loading, setLoading] = useState(Boolean(localStorage.getItem('flowpicsart_token')));
+  const [token, setToken] = useState<string | null>(() => localStorage.getItem('flowpicsart_token'));
+  const [loading, setLoading] = useState<boolean>(Boolean(localStorage.getItem('flowpicsart_token')));
 
   useEffect(() => {
     if (!token) {
@@ -31,7 +41,7 @@ export function AuthProvider({ children }) {
       .finally(() => setLoading(false));
   }, [token]);
 
-  const login = async (username, password) => {
+  const login = async (username: string, password: string): Promise<LoginResponse> => {
     const res = await authService.login(username, password);
     localStorage.setItem('flowpicsart_token', res.access_token);
     localStorage.setItem('flowpicsart_user', JSON.stringify(res.user));
@@ -40,7 +50,7 @@ export function AuthProvider({ children }) {
     return res;
   };
 
-  const logout = async () => {
+  const logout = async (): Promise<void> => {
     try {
       if (token) await authService.logout();
     } catch {
@@ -60,7 +70,7 @@ export function AuthProvider({ children }) {
   );
 }
 
-export function useAuth() {
+export function useAuth(): AuthContextValue {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
   return ctx;

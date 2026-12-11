@@ -1,36 +1,26 @@
 import React from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { LogOut } from 'lucide-react';
-import Swal from 'sweetalert2';
 import { useAuth } from '../../context/AuthContext';
-
-const PAGE_TITLES = {
-  '/': 'Tổng quan hệ thống',
-  '/emails': 'Quản lý Email & Tài khoản',
-  '/picsart-accounts': 'Quản lý Tài khoản Picsart & Credit',
-  '/customer-credits': 'Quản lý Khách hàng & Cấp Credit',
-  '/job-logs': 'Lịch sử chạy tự động (Job Logs)',
-  '/settings': 'Cấu hình hệ thống (IMAP / Picsart CLI)',
-};
+import { getPageTitle } from '../../config/navigation';
+import { confirmAction } from '../../utils/swal';
 
 export default function Header() {
   const { user, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
-  const title = PAGE_TITLES[location.pathname] || 'FlowPicsart Admin';
+  const title = getPageTitle(location.pathname);
 
   const handleLogout = async () => {
-    const res = await Swal.fire({
+    const ok = await confirmAction({
       title: 'Đăng xuất?',
       text: 'Bạn có chắc muốn kết thúc phiên làm việc hiện tại?',
       icon: 'question',
-      showCancelButton: true,
-      confirmButtonText: 'Đăng xuất',
-      cancelButtonText: 'Ở lại',
-      confirmButtonColor: '#4f46e5',
+      confirmText: 'Đăng xuất',
+      cancelText: 'Ở lại',
     });
-    if (res.isConfirmed) {
+    if (ok) {
       await logout();
       navigate('/login', { replace: true });
     }
@@ -51,7 +41,9 @@ export default function Header() {
           <div className="user-avatar">{initials}</div>
           <div>
             <div style={{ fontWeight: 600, lineHeight: 1.2 }}>{user?.full_name || user?.username}</div>
-            <div style={{ fontSize: 11, color: '#64748b' }}>@{user?.username} • {user?.role}</div>
+            <div style={{ fontSize: 11, color: '#64748b' }}>
+              @{user?.username} • {user?.role}
+            </div>
           </div>
         </div>
         <button type="button" className="btn btn-outline" onClick={handleLogout}>

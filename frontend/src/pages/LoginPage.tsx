@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Lock, Sparkles } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -16,16 +16,17 @@ export default function LoginPage() {
     return <Navigate to="/" replace />;
   }
 
-  const handleSubmit = async (e) => {
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setSubmitting(true);
     try {
       await login(username, password);
-      showToast('Đăng nhập thành công!');
-      const dest = location.state?.from?.pathname || '/';
+      void showToast('Đăng nhập thành công!');
+      const state = location.state as { from?: { pathname?: string } } | null;
+      const dest = state?.from?.pathname || '/';
       navigate(dest, { replace: true });
     } catch (err) {
-      showError('Đăng nhập thất bại', extractErrorMessage(err));
+      void showError('Đăng nhập thất bại', extractErrorMessage(err));
     } finally {
       setSubmitting(false);
     }

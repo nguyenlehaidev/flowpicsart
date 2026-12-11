@@ -1,23 +1,7 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import {
-  Activity,
-  CreditCard,
-  LayoutDashboard,
-  Mail,
-  Settings,
-  Sparkles,
-  UserCheck,
-} from 'lucide-react';
-
-const MENU_ITEMS = [
-  { to: '/', label: 'Tổng quan', icon: LayoutDashboard, end: true },
-  { to: '/emails', label: 'Email & Tài khoản', icon: Mail },
-  { to: '/picsart-accounts', label: 'Tài khoản Picsart & Credit', icon: Sparkles },
-  { to: '/customer-credits', label: 'Khách hàng / Cấp Credit', icon: CreditCard },
-  { to: '/job-logs', label: 'Lịch sử chạy (Job Logs)', icon: Activity },
-  { to: '/settings', label: 'Cấu hình hệ thống', icon: Settings },
-];
+import { UserCheck } from 'lucide-react';
+import { MENU_ITEMS } from '../../config/navigation';
 
 export default function Sidebar() {
   return (
@@ -33,10 +17,10 @@ export default function Sidebar() {
       </div>
 
       <nav className="sidebar-nav">
-        {MENU_ITEMS.map(({ to, label, icon: Icon, end }) => (
+        {MENU_ITEMS.map(({ path, label, icon: Icon, end }) => (
           <NavLink
-            key={to}
-            to={to}
+            key={path}
+            to={path}
             end={end}
             className={({ isActive }) => `sidebar-link${isActive ? ' active' : ''}`}
           >
@@ -48,7 +32,7 @@ export default function Sidebar() {
 
       <div className="sidebar-footer">
         <div>Picsart Gen-AI CLI Ready</div>
-        <div style={{ marginTop: 4, opacity: 0.75 }}>v1.0.0 • FastAPI + React</div>
+        <div style={{ marginTop: 4, opacity: 0.75 }}>v1.0.0 • FastAPI + React TS</div>
       </div>
     </aside>
   );

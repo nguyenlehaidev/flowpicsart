@@ -2,10 +2,13 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Play, RefreshCw, Terminal } from 'lucide-react';
 import { dashboardService, jobLogService } from '../services';
 import StatusBadge from '../components/Common/StatusBadge';
+import { useAppMetadata } from '../hooks/useAppMetadata';
+import type { DashboardSummary } from '../types';
 import { extractErrorMessage, openFormModal, showError, showToast } from '../utils/swal';
 
 export default function DashboardPage() {
-  const [summary, setSummary] = useState(null);
+  const { metadata } = useAppMetadata();
+  const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [loading, setLoading] = useState(true);
 
   const loadSummary = useCallback(async () => {
@@ -14,14 +17,14 @@ export default function DashboardPage() {
       const data = await dashboardService.getSummary();
       setSummary(data);
     } catch (err) {
-      showError('Không thể tải tổng quan', extractErrorMessage(err));
+      void showError('Không thể tải tổng quan', extractErrorMessage(err));
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    loadSummary();
+    void loadSummary();
   }, [loadSummary]);
 
   const handleRunPipeline = async () => {
@@ -34,13 +37,14 @@ export default function DashboardPage() {
           name: 'email_provider',
           label: 'Loại Email',
           type: 'select',
-          value: 'mail.tm',
-          options: [
-            { value: 'mail.tm', label: 'mail.tm (Email THẬT — có hộp thư nhận OTP)' },
-            { value: 'custom', label: 'custom (Sinh nội bộ)' },
-          ],
+          value: metadata.emails.providers[0]?.value || 'cloudflare_imap',
+          options: metadata.emails.providers,
         },
-        { name: 'email_domain', label: 'Domain Email (để trống tự lấy mặc định)', placeholder: '' },
+        {
+          name: 'email_domain',
+          label: 'Domain hoặc Gmail gốc (để trống tự lấy mặc định)',
+          placeholder: metadata.default_email_domain || '',
+        },
         { name: 'customer_name', label: 'Tên khách hàng (tùy chọn để cấp ngay)', placeholder: 'Nguyễn Văn A' },
         { name: 'customer_contact', label: 'Liên hệ khách hàng (SĐT / Email)', placeholder: '0909123456' },
         { name: 'package_name', label: 'Gói Credit', value: 'Starter 100' },
@@ -52,10 +56,10 @@ export default function DashboardPage() {
 
     try {
       const res = await jobLogService.runPipeline(values);
-      showToast(res.message || 'Chạy pipeline thành công!', res.status === 'success' ? 'success' : 'warning');
-      loadSummary();
+      void showToast(res.message || 'Chạy pipeline thành công!', res.status === 'success' ? 'success' : 'warning');
+      void loadSummary();
     } catch (err) {
-      showError('Lỗi chạy pipeline', extractErrorMessage(err));
+      void showError('Lỗi chạy pipeline', extractErrorMessage(err));
     }
   };
 
@@ -63,26 +67,27 @@ export default function DashboardPage() {
     return <div className="card">Đang tải dữ liệu tổng quan...</div>;
   }
 
-  const m = summary?.metrics || {};
-  const cli = summary?.cli_status || {};
+  const m = summary?.metrics;
+  const cli = summary?.cli_status;
   const recentJobs = summary?.recent_jobs || [];
 
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <span className={`badge ${cli.installed && cli.authenticated ? 'badge-success' : 'badge-warning'}`}>
+          <span className={`badge ${cli?.installed && cli?.authenticated ? 'badge-success' : 'badge-warning'}`}>
             <Terminal size={12} style={{ marginRight: 6 }} />
-            Picsart CLI: {cli.mode?.toUpperCase()} • {cli.authenticated ? `Đã đăng nhập (${cli.authenticated_user})` : 'Chưa đăng nhập'}
+            Picsart CLI: {cli?.mode?.toUpperCase()} •{' '}
+            {cli?.authenticated ? `Đã đăng nhập (${cli.authenticated_user})` : 'Chưa đăng nhập'}
           </span>
-          <span style={{ fontSize: 12.5, color: '#64748b' }}>{cli.message}</span>
+          <span style={{ fontSize: 12.5, color: '#64748b' }}>{cli?.message}</span>
         </div>
         <div style={{ display: 'flex', gap: 10 }}>
-          <button type="button" className="btn btn-outline" onClick={loadSummary}>
+          <button type="button" className="btn btn-outline" onClick={() => void loadSummary()}>
             <RefreshCw size={14} />
             <span>Làm mới</span>
           </button>
-          <button type="button" className="btn btn-primary" onClick={handleRunPipeline}>
+          <button type="button" className="btn btn-primary" onClick={() => void handleRunPipeline()}>
             <Play size={14} />
             <span>Chạy Automation Pipeline</span>
           </button>
@@ -92,23 +97,23 @@ export default function DashboardPage() {
       <div className="kpi-grid">
         <div className="card">
           <div className="kpi-label">Tổng số Email</div>
-          <div className="kpi-value">{m.total_emails ?? 0}</div>
-          <div className="kpi-sub">Đã đăng ký Picsart: {m.registered_emails ?? 0}</div>
+          <div className="kpi-value">{m?.total_emails ?? 0}</div>
+          <div className="kpi-sub">Đã đăng ký Picsart: {m?.registered_emails ?? 0}</div>
         </div>
         <div className="card">
           <div className="kpi-label">Tài khoản Picsart</div>
-          <div className="kpi-value">{m.total_picsart_accounts ?? 0}</div>
-          <div className="kpi-sub">Credit khả dụng: {m.available_credits ?? 0}</div>
+          <div className="kpi-value">{m?.total_picsart_accounts ?? 0}</div>
+          <div className="kpi-sub">Credit khả dụng: {m?.available_credits ?? 0}</div>
         </div>
         <div className="card">
           <div className="kpi-label">Lượt cấp Credit khách</div>
-          <div className="kpi-value">{m.total_customer_grants ?? 0}</div>
-          <div className="kpi-sub">Tổng Credit đã cấp: {m.total_credits_granted ?? 0}</div>
+          <div className="kpi-value">{m?.total_customer_grants ?? 0}</div>
+          <div className="kpi-sub">Tổng Credit đã cấp: {m?.total_credits_granted ?? 0}</div>
         </div>
         <div className="card">
           <div className="kpi-label">Lịch sử Job</div>
-          <div className="kpi-value">{m.total_jobs ?? 0}</div>
-          <div className="kpi-sub">Thất bại: {m.failed_jobs ?? 0}</div>
+          <div className="kpi-value">{m?.total_jobs ?? 0}</div>
+          <div className="kpi-sub">Thất bại: {m?.failed_jobs ?? 0}</div>
         </div>
       </div>
 

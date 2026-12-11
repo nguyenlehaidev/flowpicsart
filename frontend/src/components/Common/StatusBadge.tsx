@@ -1,6 +1,6 @@
 import React from 'react';
 
-const STATUS_MAP = {
+const STATUS_MAP: Record<string, string> = {
   new: 'badge-info',
   registered: 'badge-success',
   active: 'badge-success',
@@ -16,7 +16,7 @@ const STATUS_MAP = {
   revoked: 'badge-danger',
 };
 
-export default function StatusBadge({ value }) {
-  const cls = STATUS_MAP[value] || 'badge-neutral';
+export default function StatusBadge({ value }: { value?: string | null }) {
+  const cls = (value && STATUS_MAP[value]) || 'badge-neutral';
   return <span className={`badge ${cls}`}>{value || 'unknown'}</span>;
 }

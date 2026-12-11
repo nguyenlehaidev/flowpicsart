@@ -1,15 +1,20 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { CheckCircle2, Mail, Save, Server, Terminal } from 'lucide-react';
-import Swal from 'sweetalert2';
+import { metadataService } from '../services/metadataService';
 import { settingsService } from '../services/settingsService';
-import { extractErrorMessage, showError, showToast } from '../utils/swal';
+import type { SystemSettings } from '../types';
+import { extractErrorMessage, showAlert, showError, showToast } from '../utils/swal';
+
+interface SettingsFormState extends SystemSettings {
+  imap_password: string;
+}
 
 export default function SettingsPage() {
-  const [form, setForm] = useState({
+  const [form, setForm] = useState<SettingsFormState>({
     database_type: 'sqlite',
     picsart_cli_mode: 'cli',
     picsart_cli_binary: 'gen-ai',
-    picsart_default_email_domain: 'nexoratech.com.vn',
+    picsart_default_email_domain: '',
     imap_host: 'imap.gmail.com',
     imap_port: 993,
     imap_username: '',
@@ -29,21 +34,21 @@ export default function SettingsPage() {
         imap_password: '',
       }));
     } catch (err) {
-      showError('Không thể tải cấu hình hệ thống', extractErrorMessage(err));
+      void showError('Không thể tải cấu hình hệ thống', extractErrorMessage(err));
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    loadSettings();
+    void loadSettings();
   }, [loadSettings]);
 
-  const handleSave = async (e) => {
+  const handleSave = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setSaving(true);
     try {
-      const payload = {
+      const payload: Record<string, unknown> = {
         picsart_cli_mode: form.picsart_cli_mode,
         picsart_default_email_domain: form.picsart_default_email_domain,
         imap_host: form.imap_host,
@@ -54,10 +59,11 @@ export default function SettingsPage() {
         payload.imap_password = form.imap_password.trim();
       }
       const updated = await settingsService.update(payload);
+      metadataService.invalidate();
       setForm((prev) => ({ ...prev, ...updated, imap_password: '' }));
-      showToast('Đã lưu cấu hình hệ thống vào backend/.env!');
+      void showToast('Đã lưu cấu hình hệ thống vào backend/.env!');
     } catch (err) {
-      showError('Lưu cấu hình thất bại', extractErrorMessage(err));
+      void showError('Lưu cấu hình thất bại', extractErrorMessage(err));
     } finally {
       setSaving(false);
     }
@@ -66,37 +72,35 @@ export default function SettingsPage() {
   const handleTestImap = async () => {
     try {
       const res = await settingsService.testImap();
-      Swal.fire({
+      void showAlert({
         icon: res.success ? 'success' : 'warning',
         title: res.success ? 'IMAP hoạt động tốt!' : 'Chưa kết nối được IMAP',
         text: res.message,
-        confirmButtonColor: '#4f46e5',
       });
     } catch (err) {
-      showError('Lỗi kiểm tra IMAP', extractErrorMessage(err));
+      void showError('Lỗi kiểm tra IMAP', extractErrorMessage(err));
     }
   };
 
   const handleTestCli = async () => {
     try {
       const res = await settingsService.testCli();
-      const d = res.details || {};
-      Swal.fire({
+      const d = (res.details || {}) as Record<string, unknown>;
+      void showAlert({
         icon: res.success ? 'success' : 'info',
         title: res.success ? 'Picsart CLI đã kết nối!' : 'Trạng thái Picsart CLI',
         html: `
           <div style="text-align:left;font-size:13.5px;line-height:1.6;">
-            <div><strong>Mode:</strong> ${d.mode || '—'}</div>
-            <div><strong>Version:</strong> ${d.version || '—'}</div>
-            <div><strong>Authenticated:</strong> ${d.authenticated ? `Có (${d.authenticated_user})` : 'Chưa đăng nhập'}</div>
-            <div><strong>Live Credits:</strong> ${d.live_credits ?? '—'}</div>
+            <div><strong>Mode:</strong> ${String(d.mode || '—')}</div>
+            <div><strong>Version:</strong> ${String(d.version || '—')}</div>
+            <div><strong>Authenticated:</strong> ${d.authenticated ? `Có (${String(d.authenticated_user)})` : 'Chưa đăng nhập'}</div>
+            <div><strong>Live Credits:</strong> ${String(d.live_credits ?? '—')}</div>
             <div style="margin-top:8px;color:#475569;">${res.message}</div>
           </div>
         `,
-        confirmButtonColor: '#4f46e5',
       });
     } catch (err) {
-      showError('Lỗi kiểm tra Picsart CLI', extractErrorMessage(err));
+      void showError('Lỗi kiểm tra Picsart CLI', extractErrorMessage(err));
     }
   };
 
@@ -112,16 +116,17 @@ export default function SettingsPage() {
           <div>
             <div style={{ fontWeight: 700 }}>Trạng thái hạ tầng</div>
             <div style={{ fontSize: 13, color: '#64748b' }}>
-              Database: <strong>{form.database_type.toUpperCase()}</strong> • CLI Binary: <code>{form.picsart_cli_binary}</code> • Domain: <strong>{form.picsart_default_email_domain}</strong>
+              Database: <strong>{form.database_type.toUpperCase()}</strong> • CLI Binary: <code>{form.picsart_cli_binary}</code> • Domain:{' '}
+              <strong>{form.picsart_default_email_domain}</strong>
             </div>
           </div>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
-          <button type="button" className="btn btn-outline" onClick={handleTestCli}>
+          <button type="button" className="btn btn-outline" onClick={() => void handleTestCli()}>
             <Terminal size={14} />
             <span>Kiểm tra Picsart CLI</span>
           </button>
-          <button type="button" className="btn btn-outline" onClick={handleTestImap}>
+          <button type="button" className="btn btn-outline" onClick={() => void handleTestImap()}>
             <Mail size={14} />
             <span>Kiểm tra IMAP</span>
           </button>
@@ -152,7 +157,7 @@ export default function SettingsPage() {
               className="form-input"
               value={form.picsart_default_email_domain}
               onChange={(e) => setForm({ ...form, picsart_default_email_domain: e.target.value })}
-              placeholder="nexoratech.com.vn"
+              placeholder="domain-cua-ban.com"
               required
             />
           </div>
@@ -173,7 +178,7 @@ export default function SettingsPage() {
               type="number"
               className="form-input"
               value={form.imap_port}
-              onChange={(e) => setForm({ ...form, imap_port: e.target.value })}
+              onChange={(e) => setForm({ ...form, imap_port: Number(e.target.value) || 993 })}
             />
           </div>
 
